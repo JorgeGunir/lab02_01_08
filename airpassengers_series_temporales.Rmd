@@ -1,0 +1,344 @@
+---
+title: "Análisis de series temporales: AirPassengers"
+author: "Jorge García"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+    number_sections: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.width = 9,
+  fig.height = 5
+)
+```
+
+# Introducción
+
+En este proyecto se analiza el dataset `AirPassengers`, incluido en R. Esta serie temporal contiene el número mensual de pasajeros internacionales de aerolíneas entre 1949 y 1960.
+
+El objetivo es estudiar la tendencia, la estacionalidad, la estacionariedad y la presencia de posibles valores atípicos.
+
+# Carga y exploración inicial de datos
+
+```{r carga-datos}
+# Cargar el dataset incluido en R
+data("AirPassengers")
+
+# Guardar la serie en un objeto con nombre más claro
+serie <- AirPassengers
+
+# Verificar que el dataset se ha cargado correctamente
+print(class(serie))
+print(summary(serie))
+print(start(serie))
+print(end(serie))
+print(frequency(serie))
+print(length(serie))
+print(anyNA(serie))
+
+# Estructura interna de la serie temporal
+str(serie)
+```
+
+**Interpretación inicial:**
+
+La clase del objeto es `ts`, por lo que R reconoce correctamente el dataset como una serie temporal. La serie comienza en 1949 y termina en 1960. Su frecuencia es 12, lo que significa que los datos son mensuales. Además, no existen valores perdidos, por lo que no es necesario realizar una limpieza previa de datos ausentes.
+
+```{r estadisticas-descriptivas}
+# Estadísticas descriptivas básicas
+estadisticas <- data.frame(
+  media = mean(serie),
+  mediana = median(serie),
+  desviacion_estandar = sd(serie),
+  minimo = min(serie),
+  maximo = max(serie),
+  rango = max(serie) - min(serie)
+)
+
+print(estadisticas)
+```
+
+**Interpretación:**
+
+Las estadísticas descriptivas muestran el nivel general de pasajeros durante todo el periodo. La diferencia entre el mínimo y el máximo es amplia, lo que ya sugiere que la serie no se mantiene constante en el tiempo, sino que crece de forma importante.
+
+# Exploración visual de la serie temporal
+
+```{r grafico-serie-original}
+plot(
+  serie,
+  main = "Serie temporal AirPassengers (1949-1960)",
+  xlab = "Año",
+  ylab = "Número de pasajeros",
+  lwd = 2
+)
+grid()
+```
+
+**Interpretación:**
+
+En el gráfico se observa una tendencia creciente clara: el número de pasajeros aumenta con el paso de los años. También se aprecia un patrón repetitivo dentro de cada año, lo que indica la existencia de estacionalidad mensual.
+
+```{r boxplot-mensual}
+boxplot(
+  serie ~ cycle(serie),
+  names = month.abb,
+  main = "Distribución mensual de pasajeros",
+  xlab = "Mes",
+  ylab = "Número de pasajeros"
+)
+```
+
+**Interpretación:**
+
+El boxplot mensual permite comparar los meses entre sí. Se observa que algunos meses, especialmente los de verano, presentan valores más altos. Esto confirma que existe un comportamiento estacional en la serie.
+
+# Análisis de tendencia y estacionalidad
+
+```{r descomposicion}
+# Como la amplitud de la estacionalidad aumenta con el nivel de la serie,
+# se utiliza una descomposición multiplicativa.
+descomposicion <- decompose(serie, type = "multiplicative")
+
+plot(descomposicion)
+```
+
+**Interpretación de la descomposición:**
+
+La descomposición separa la serie en tres componentes principales:
+
+- **Tendencia:** muestra un crecimiento sostenido del número de pasajeros entre 1949 y 1960.
+- **Estacionalidad:** muestra un patrón que se repite todos los años. Los meses de mayor demanda suelen concentrarse en verano.
+- **Componente aleatorio:** recoge las variaciones que no se explican ni por la tendencia ni por la estacionalidad.
+
+La descomposición multiplicativa es adecuada porque las oscilaciones estacionales son cada vez mayores conforme aumenta el nivel de la serie.
+
+```{r componentes-separados}
+plot(descomposicion$trend,
+     main = "Componente de tendencia",
+     xlab = "Año",
+     ylab = "Tendencia",
+     lwd = 2)
+grid()
+
+plot(descomposicion$seasonal,
+     main = "Componente estacional",
+     xlab = "Año",
+     ylab = "Estacionalidad",
+     lwd = 2)
+grid()
+
+plot(descomposicion$random,
+     main = "Componente aleatorio",
+     xlab = "Año",
+     ylab = "Residuo",
+     lwd = 2)
+grid()
+```
+
+# Análisis de estacionariedad
+
+Una serie estacionaria mantiene propiedades relativamente constantes en el tiempo, como la media y la varianza. En este caso, la serie original muestra tendencia creciente y estacionalidad, por lo que visualmente no parece estacionaria.
+
+```{r acf-pacf-original}
+acf(serie, main = "ACF de la serie original")
+pacf(serie, main = "PACF de la serie original")
+```
+
+**Interpretación:**
+
+La ACF de la serie original muestra autocorrelaciones altas y persistentes. Esto es habitual en series con tendencia y estacionalidad. Por tanto, la serie original no parece estacionaria desde el punto de vista gráfico.
+
+```{r prueba-adf-original}
+# Cargar paquete necesario para la prueba Dickey-Fuller aumentada
+if (!requireNamespace("tseries", quietly = TRUE)) {
+  install.packages("tseries", repos = "https://cloud.r-project.org")
+}
+
+library(tseries)
+# Prueba Dickey-Fuller aumentada sobre la serie original
+adf_original <- adf.test(serie)
+print(adf_original)
+
+if (adf_original$p.value < 0.05) {
+  cat("Resultado: se rechaza la hipótesis nula de raíz unitaria según la prueba ADF.\n")
+} else {
+  cat("Resultado: no se rechaza la hipótesis nula de raíz unitaria. La serie no es estacionaria.\n")
+}
+```
+
+Aunque se aplica la prueba ADF, la interpretación debe combinarse con los gráficos. La serie original presenta claramente tendencia y estacionalidad, por lo que se realiza una transformación mediante diferenciación.
+
+```{r diferenciacion-simple}
+# Diferenciación simple para reducir la tendencia
+serie_diff <- diff(serie, differences = 1)
+
+plot(
+  serie_diff,
+  main = "Serie diferenciada: diff(AirPassengers)",
+  xlab = "Año",
+  ylab = "Diferencia mensual de pasajeros",
+  lwd = 2
+)
+grid()
+```
+
+```{r acf-pacf-diferenciada}
+acf(serie_diff, main = "ACF de la serie diferenciada")
+pacf(serie_diff, main = "PACF de la serie diferenciada")
+```
+
+```{r prueba-adf-diferenciada}
+adf_diff <- adf.test(serie_diff)
+print(adf_diff)
+
+if (adf_diff$p.value < 0.05) {
+  cat("Resultado: tras la diferenciación, la serie muestra mayor evidencia de estacionariedad.\n")
+} else {
+  cat("Resultado: tras la diferenciación simple, aún puede quedar estacionalidad o estructura temporal.\n")
+}
+```
+
+**Interpretación:**
+
+La diferenciación simple reduce la tendencia de la serie, ya que ahora se analizan los cambios mensuales en lugar del nivel absoluto de pasajeros. Aun así, pueden mantenerse patrones estacionales, porque la serie tiene frecuencia mensual y repite comportamientos cada 12 meses.
+
+Como mejora adicional, también se puede trabajar con logaritmos para estabilizar la varianza y aplicar una diferenciación estacional.
+
+```{r transformacion-log-estacional}
+# Transformación logarítmica para estabilizar la varianza
+serie_log <- log(serie)
+
+# Diferenciación simple sobre el logaritmo
+serie_log_diff <- diff(serie_log, differences = 1)
+
+# Diferenciación estacional adicional con lag 12
+serie_log_diff_estacional <- diff(serie_log_diff, lag = 12)
+
+plot(
+  serie_log_diff_estacional,
+  main = "Serie logarítmica con diferenciación simple y estacional",
+  xlab = "Año",
+  ylab = "Diferencias",
+  lwd = 2
+)
+grid()
+
+acf(serie_log_diff_estacional, main = "ACF tras log + diferenciación simple + estacional")
+pacf(serie_log_diff_estacional, main = "PACF tras log + diferenciación simple + estacional")
+
+adf_log_diff_estacional <- adf.test(serie_log_diff_estacional)
+print(adf_log_diff_estacional)
+```
+
+**Interpretación:**
+
+La transformación logarítmica ayuda a estabilizar la varianza, mientras que la diferenciación estacional elimina parte del patrón que se repite anualmente. Esta transformación suele ser más adecuada para una serie como AirPassengers, donde la estacionalidad aumenta conforme crece el nivel de la serie.
+
+# Detección e interpretación de valores atípicos
+
+Primero se utiliza un boxplot sobre los valores originales.
+
+```{r outliers-boxplot}
+boxplot(
+  serie,
+  main = "Boxplot de AirPassengers",
+  ylab = "Número de pasajeros"
+)
+
+# Método IQR sobre la serie original
+q1 <- quantile(serie, 0.25)
+q3 <- quantile(serie, 0.75)
+rango_iqr <- IQR(serie)
+limite_inferior <- q1 - 1.5 * rango_iqr
+limite_superior <- q3 + 1.5 * rango_iqr
+
+indices_outliers_original <- which(serie < limite_inferior | serie > limite_superior)
+valores_outliers_original <- serie[indices_outliers_original]
+
+print(limite_inferior)
+print(limite_superior)
+print(valores_outliers_original)
+```
+
+**Interpretación:**
+
+El método IQR aplicado directamente sobre la serie original puede marcar como atípicos algunos valores altos de los últimos años. Sin embargo, esto debe interpretarse con cuidado: esos valores pueden deberse a la tendencia creciente y a los meses estacionales de mayor demanda, no necesariamente a errores o sucesos anómalos.
+
+Por eso, también se analizan los residuos de la descomposición logarítmica, que permiten buscar valores atípicos después de descontar la tendencia y la estacionalidad.
+
+```{r outliers-residuos}
+# Descomposición aditiva sobre la serie en logaritmos
+# Esto permite analizar anomalías una vez estabilizada la varianza.
+descomposicion_log <- decompose(log(serie), type = "additive")
+residuos <- descomposicion_log$random
+
+# Límites por método IQR sobre los residuos
+q1_res <- quantile(residuos, 0.25, na.rm = TRUE)
+q3_res <- quantile(residuos, 0.75, na.rm = TRUE)
+iqr_res <- IQR(residuos, na.rm = TRUE)
+limite_inf_res <- q1_res - 1.5 * iqr_res
+limite_sup_res <- q3_res + 1.5 * iqr_res
+
+indices_outliers_residuos <- which(residuos < limite_inf_res | residuos > limite_sup_res)
+
+# Crear fechas mensuales para presentar los resultados de forma clara
+fechas <- seq(as.Date("1949-01-01"), by = "month", length.out = length(serie))
+
+datos_outliers_residuos <- data.frame(
+  fecha = fechas[indices_outliers_residuos],
+  pasajeros = as.numeric(serie)[indices_outliers_residuos],
+  residuo = as.numeric(residuos)[indices_outliers_residuos]
+)
+
+print(datos_outliers_residuos)
+
+# Visualizar la serie destacando los posibles outliers detectados en residuos
+plot(
+  serie,
+  main = "Posibles valores atípicos detectados sobre residuos",
+  xlab = "Año",
+  ylab = "Número de pasajeros",
+  lwd = 2
+)
+
+if (length(indices_outliers_residuos) > 0) {
+  points(
+    time(serie)[indices_outliers_residuos],
+    serie[indices_outliers_residuos],
+    pch = 19,
+    col = "red"
+  )
+}
+
+grid()
+```
+
+**Interpretación:**
+
+Los valores atípicos detectados sobre la serie original suelen coincidir con meses de alto volumen en los últimos años, especialmente cuando la tendencia ya era elevada. Esto indica que no todos los valores extremos son necesariamente errores.
+
+Al analizar los residuos, se detectan posibles desviaciones respecto al comportamiento esperado una vez eliminadas la tendencia y la estacionalidad. Este enfoque es más adecuado para interpretar anomalías reales, porque compara cada dato con lo que se esperaría para su nivel y su mes del año.
+
+# Interpretación final de resultados
+
+El análisis realizado permite extraer las siguientes conclusiones:
+
+- La serie `AirPassengers` está correctamente cargada como objeto `ts`, con frecuencia mensual.
+- La serie presenta una tendencia creciente clara entre 1949 y 1960.
+- Existe una estacionalidad anual marcada: los meses de verano suelen registrar más pasajeros.
+- La amplitud de las oscilaciones aumenta con el nivel de la serie, por lo que una descomposición multiplicativa o una transformación logarítmica son adecuadas.
+- La serie original no debe considerarse estacionaria desde el punto de vista visual, porque su media y su variabilidad cambian con el tiempo.
+- La diferenciación simple reduce la tendencia, aunque puede quedar parte de la estacionalidad.
+- La transformación logarítmica con diferenciación simple y estacional mejora la estabilidad de la serie.
+- Los valores extremos detectados en la serie original se relacionan principalmente con la tendencia creciente y con meses de alta demanda, por lo que deben interpretarse en su contexto temporal.
+
+# Conclusión
+
+El dataset `AirPassengers` es un ejemplo clásico de serie temporal con tendencia creciente y estacionalidad marcada. Para analizarlo correctamente no basta con observar los valores extremos de forma aislada, sino que hay que tener en cuenta el momento del año y la evolución general de la serie. Las transformaciones aplicadas permiten acercar la serie a un comportamiento más estacionario, lo que sería necesario antes de construir modelos predictivos más avanzados.
